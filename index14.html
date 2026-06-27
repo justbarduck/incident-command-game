@@ -1,0 +1,1823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>INCIDENT COMMAND // SEV-1 — Catastrophic Outage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #050505;
+  --bg-deep: #020202;
+  --panel: #0A0B0E;
+  --panel-2: #0D0F14;
+  --panel-elev: #11141A;
+  --text: #E2E8F0;
+  --text-dim: #94A3B8;
+  --muted: #475569;
+  --muted-2: #334155;
+  --critical: #FF2A2A;
+  --critical-2: #E11D48;
+  --critical-glow: rgba(255, 42, 42, 0.4);
+  --warning: #F59E0B;
+  --warning-glow: rgba(245, 158, 11, 0.4);
+  --success: #00FF66;
+  --success-glow: rgba(0, 255, 102, 0.4);
+  --info: #38BDF8;
+  --info-glow: rgba(56, 189, 248, 0.4);
+  --border: rgba(255, 255, 255, 0.05);
+  --border-bright: rgba(255, 255, 255, 0.12);
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+input { font-family: inherit; color: inherit; background: none; border: none; outline: none; }
+
+.bg-grid {
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px);
+  background-size: 48px 48px;
+  pointer-events: none; z-index: 1;
+  animation: gridDrift 90s linear infinite;
+}
+@keyframes gridDrift { from { background-position: 0 0; } to { background-position: 48px 48px; } }
+.bg-vignette {
+  position: fixed; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(0,0,0,0.7) 100%);
+  pointer-events: none; z-index: 2;
+}
+.bg-scanlines {
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,0.022) 0px, rgba(255,255,255,0.022) 1px, transparent 1px, transparent 3px);
+  pointer-events: none; z-index: 3;
+  mix-blend-mode: overlay;
+}
+.bg-ambient {
+  position: fixed; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 35%, rgba(255,42,42,0.2) 100%);
+  pointer-events: none; z-index: 4;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+body.critical .bg-ambient { opacity: 1; animation: ambientPulse 2.8s ease-in-out infinite; }
+@keyframes ambientPulse { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+.dashboard {
+  position: relative; z-index: 10;
+  height: 100vh;
+  padding: 10px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 260px 1fr 340px;
+  grid-template-rows: 56px 1fr 200px 180px;
+  grid-template-areas:
+    "header header header"
+    "kpi nodes alerts"
+    "kpi telemetry alerts"
+    "terminal terminal terminal";
+  transition: filter 0.6s ease;
+}
+.dashboard.blurred { filter: blur(8px) brightness(0.4); pointer-events: none; }
+
+.panel {
+  background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.panel:hover { border-color: var(--border-bright); box-shadow: 0 4px 24px rgba(0,0,0,0.4); }
+.panel.status-critical { border-color: rgba(255,42,42,0.2); }
+.panel.status-critical:hover { border-color: var(--critical); box-shadow: 0 0 24px rgba(255,42,42,0.15); }
+.panel.status-warning { border-color: rgba(245,158,11,0.2); }
+.panel.status-warning:hover { border-color: var(--warning); box-shadow: 0 0 24px rgba(245,158,11,0.12); }
+.panel.status-success { border-color: rgba(0,255,102,0.15); }
+.panel.status-success:hover { border-color: var(--success); box-shadow: 0 0 24px rgba(0,255,102,0.12); }
+.panel::before, .panel::after {
+  content: ''; position: absolute;
+  width: 10px; height: 10px;
+  pointer-events: none; opacity: 0.6;
+}
+.panel::before { top: 0; right: 0; border-top: 1px solid var(--border-bright); border-right: 1px solid var(--border-bright); }
+.panel::after { bottom: 0; left: 0; border-bottom: 1px solid var(--border-bright); border-left: 1px solid var(--border-bright); }
+
+.panel-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(0,0,0,0.25);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+.panel-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.panel-title .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); box-shadow: 0 0 6px currentColor; }
+.panel-title.critical .dot { background: var(--critical); color: var(--critical); animation: blink 1s infinite; }
+.panel-title.warning .dot { background: var(--warning); color: var(--warning); }
+.panel-title.success .dot { background: var(--success); color: var(--success); }
+@keyframes blink { 0%,49% { opacity: 1; } 50%,100% { opacity: 0.3; } }
+.panel-meta { display: flex; align-items: center; gap: 8px; font-size: 9px; color: var(--muted); }
+
+.header { grid-area: header; display: flex; align-items: center; padding: 0 16px; gap: 18px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 5px;
+  background: linear-gradient(135deg, var(--critical) 0%, #7a0a0a 100%);
+  display: grid; place-items: center;
+  font-family: var(--font-mono); font-weight: 800; font-size: 16px; color: #fff;
+  box-shadow: 0 0 16px rgba(255,42,42,0.4);
+  position: relative;
+}
+.brand-mark::after {
+  content: ''; position: absolute; inset: -3px;
+  border: 1px solid var(--critical); border-radius: 6px;
+  opacity: 0.4;
+  animation: ringPulse 2s ease-in-out infinite;
+}
+@keyframes ringPulse { 0%,100% { transform: scale(1); opacity: 0.4; } 50% { transform: scale(1.18); opacity: 0; } }
+.brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+.brand-text .title { font-weight: 800; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; }
+.brand-text .sub { font-family: var(--font-mono); font-size: 9px; color: var(--muted); letter-spacing: 0.1em; margin-top: 2px; }
+.header .divider { width: 1px; height: 28px; background: var(--border); }
+.header .incident-info { display: flex; gap: 22px; align-items: center; }
+.incident-field { display: flex; flex-direction: column; font-family: var(--font-mono); }
+.incident-field .label { font-size: 9px; color: var(--muted); letter-spacing: 0.14em; text-transform: uppercase; }
+.incident-field .value { font-size: 12px; color: var(--text); font-weight: 600; margin-top: 1px; }
+.incident-field .value.critical { color: var(--critical); }
+.incident-field .value.warning { color: var(--warning); }
+.incident-field .value.success { color: var(--success); }
+.header .spacer { flex: 1; }
+.defcon {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  background: rgba(0,0,0,0.3);
+  font-family: var(--font-mono);
+}
+.defcon .label { font-size: 9px; color: var(--muted); letter-spacing: 0.15em; }
+.defcon .level { font-size: 16px; font-weight: 800; letter-spacing: 0.06em; }
+.defcon .level.l1 { color: var(--critical); text-shadow: 0 0 12px var(--critical-glow); animation: blink 0.8s infinite; }
+.defcon .level.l2 { color: var(--critical); text-shadow: 0 0 8px var(--critical-glow); }
+.defcon .level.l3 { color: var(--warning); }
+.defcon .level.l4 { color: var(--warning); }
+.defcon .level.l5 { color: var(--success); }
+.timer {
+  font-family: var(--font-mono); font-size: 22px; font-weight: 700;
+  letter-spacing: 0.04em; color: var(--critical);
+  text-shadow: 0 0 12px var(--critical-glow);
+  min-width: 100px; text-align: right;
+}
+
+.kpi { grid-area: kpi; display: flex; flex-direction: column; }
+.kpi-list { flex: 1; display: flex; flex-direction: column; padding: 7px; gap: 6px; overflow-y: auto; }
+.kpi-card {
+  padding: 9px 11px;
+  background: rgba(255,255,255,0.02);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  display: flex; flex-direction: column; gap: 3px;
+  position: relative; overflow: hidden;
+  transition: border-color 0.25s ease;
+}
+.kpi-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--muted); }
+.kpi-card.critical::before { background: var(--critical); box-shadow: 0 0 8px var(--critical-glow); }
+.kpi-card.warning::before { background: var(--warning); box-shadow: 0 0 8px var(--warning-glow); }
+.kpi-card.success::before { background: var(--success); box-shadow: 0 0 8px var(--success-glow); }
+.kpi-card .label { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.kpi-card .badge { font-size: 8px; padding: 1px 5px; border-radius: 2px; background: rgba(255,255,255,0.04); color: var(--text-dim); letter-spacing: 0.1em; }
+.kpi-card.critical .badge { background: rgba(255,42,42,0.12); color: var(--critical); }
+.kpi-card.warning .badge { background: rgba(245,158,11,0.12); color: var(--warning); }
+.kpi-card.success .badge { background: rgba(0,255,102,0.12); color: var(--success); }
+.kpi-card .value { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--text); letter-spacing: -0.02em; line-height: 1; }
+.kpi-card.critical .value { color: var(--critical); text-shadow: 0 0 8px rgba(255,42,42,0.4); }
+.kpi-card.warning .value { color: var(--warning); }
+.kpi-card.success .value { color: var(--success); }
+.kpi-card .delta { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); display: flex; align-items: center; gap: 4px; }
+.kpi-card .delta.up { color: var(--critical); }
+.kpi-card .delta.down { color: var(--success); }
+.kpi-card .sparkline { height: 18px; margin-top: 1px; width: 100%; }
+
+.nodes { grid-area: nodes; display: flex; flex-direction: column; }
+.nodes-canvas-wrap { flex: 1; position: relative; overflow: hidden; }
+.nodes-canvas-wrap canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.node-tooltip {
+  position: absolute; background: rgba(8,9,12,0.97);
+  border: 1px solid var(--border-bright); border-radius: 4px;
+  padding: 8px 10px; font-family: var(--font-mono); font-size: 10px;
+  color: var(--text); pointer-events: none; z-index: 50;
+  min-width: 200px; display: none; backdrop-filter: blur(8px);
+  box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+}
+.node-tooltip.show { display: block; }
+.node-tooltip .tt-title { font-weight: 700; font-size: 11px; margin-bottom: 6px; letter-spacing: 0.04em; text-transform: uppercase; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.node-tooltip .tt-row { display: flex; justify-content: space-between; margin: 2px 0; font-size: 10px; }
+.node-tooltip .tt-row .k { color: var(--muted); }
+.node-tooltip .tt-row .v { color: var(--text); }
+.node-tooltip .tt-hint { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 9px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; }
+.node-legend { position: absolute; bottom: 8px; left: 10px; display: flex; gap: 14px; font-family: var(--font-mono); font-size: 9px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; z-index: 5; pointer-events: none; }
+.node-legend .item { display: flex; align-items: center; gap: 5px; }
+.node-legend .item .dot { width: 6px; height: 6px; border-radius: 50%; }
+.node-legend .item.online .dot { background: var(--success); box-shadow: 0 0 6px var(--success-glow); }
+.node-legend .item.degraded .dot { background: var(--warning); box-shadow: 0 0 6px var(--warning-glow); }
+.node-legend .item.failing .dot { background: var(--critical); box-shadow: 0 0 6px var(--critical-glow); }
+.node-legend .item.offline .dot { background: var(--muted); }
+
+.alerts { grid-area: alerts; display: flex; flex-direction: column; }
+.alert-list { flex: 1; overflow-y: auto; padding: 4px 0; font-family: var(--font-mono); font-size: 11px; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+.alert-list::-webkit-scrollbar { width: 4px; }
+.alert-list::-webkit-scrollbar-track { background: transparent; }
+.alert-list::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+.alert-entry { padding: 4px 12px; border-left: 2px solid transparent; display: grid; grid-template-columns: 78px 56px 84px 1fr; gap: 8px; align-items: baseline; animation: alertIn 0.3s ease; line-height: 1.4; }
+@keyframes alertIn { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: translateX(0); } }
+.alert-entry .ts { color: var(--muted); font-size: 10px; }
+.alert-entry .level { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; }
+.alert-entry .src { color: var(--text-dim); font-size: 10px; }
+.alert-entry .msg { color: var(--text); font-size: 10.5px; }
+.alert-entry.fatal { border-left-color: var(--critical); background: rgba(255,42,42,0.04); }
+.alert-entry.fatal .level { color: var(--critical); }
+.alert-entry.fatal .msg { color: var(--critical); }
+.alert-entry.panic { border-left-color: var(--critical); background: rgba(255,42,42,0.07); animation: alertIn 0.3s ease, panicFlash 0.8s ease; }
+.alert-entry.panic .level { color: var(--critical); animation: blink 0.5s infinite; }
+.alert-entry.panic .msg { color: var(--critical); font-weight: 600; }
+@keyframes panicFlash { 0% { background: rgba(255,42,42,0.3); } 100% { background: rgba(255,42,42,0.07); } }
+.alert-entry.warn { border-left-color: var(--warning); }
+.alert-entry.warn .level { color: var(--warning); }
+.alert-entry.info { border-left-color: var(--muted-2); }
+.alert-entry.info .level { color: var(--text-dim); }
+.alert-entry.info .msg { color: var(--text-dim); }
+.alert-entry.debug { border-left-color: var(--muted-2); opacity: 0.6; }
+.alert-entry.debug .level { color: var(--muted); }
+
+.telemetry { grid-area: telemetry; display: flex; flex-direction: column; }
+.telemetry-charts { flex: 1; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; background: var(--border); }
+.chart-cell { background: var(--panel); padding: 6px 10px 4px; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.chart-cell .chart-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; }
+.chart-cell .chart-name { color: var(--text-dim); font-weight: 600; }
+.chart-cell .chart-val { font-size: 14px; font-weight: 700; letter-spacing: -0.02em; }
+.chart-cell .chart-val.critical { color: var(--critical); text-shadow: 0 0 6px rgba(255,42,42,0.3); }
+.chart-cell .chart-val.warning { color: var(--warning); }
+.chart-cell .chart-val.success { color: var(--success); }
+.chart-cell canvas { flex: 1; width: 100%; display: block; min-height: 0; }
+.chart-cell .chart-footer { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 8px; color: var(--muted); margin-top: 2px; }
+
+.terminal { grid-area: terminal; display: flex; flex-direction: column; }
+.terminal-output { flex: 1; overflow-y: auto; padding: 8px 12px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+.terminal-output::-webkit-scrollbar { width: 4px; }
+.terminal-output::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+.term-line { white-space: pre-wrap; word-break: break-all; }
+.term-line .prompt { color: var(--success); }
+.term-line .cmd { color: var(--text); }
+.term-line .out { color: var(--text-dim); }
+.term-line .ok { color: var(--success); }
+.term-line .err { color: var(--critical); }
+.term-line .warn { color: var(--warning); }
+.term-line .dim { color: var(--muted); }
+.term-line .info { color: var(--info); }
+.term-line .hl { color: var(--text); font-weight: 600; }
+.term-line .sage { color: var(--info); font-weight: 700; }
+.terminal-input { display: flex; align-items: center; padding: 7px 12px; border-top: 1px solid var(--border); background: rgba(0,0,0,0.35); font-family: var(--font-mono); font-size: 12px; flex-shrink: 0; }
+.terminal-input .prompt { color: var(--success); margin-right: 8px; text-shadow: 0 0 6px var(--success-glow); white-space: nowrap; }
+.terminal-input input { flex: 1; font-size: 12px; caret-color: var(--success); }
+
+.glitch { position: relative; animation: glitchSkew 0.3s steps(2) infinite; }
+.glitch::before, .glitch::after { content: attr(data-text); position: absolute; top: 0; left: 0; width: 100%; overflow: hidden; }
+.glitch::before { color: var(--critical); animation: glitchTop 0.4s steps(3) infinite; clip-path: polygon(0 0, 100% 0, 100% 33%, 0 33%); transform: translateX(-2px); }
+.glitch::after { color: var(--info); animation: glitchBot 0.4s steps(3) infinite; clip-path: polygon(0 67%, 100% 67%, 100% 100%, 0 100%); transform: translateX(2px); }
+@keyframes glitchSkew { 0% { transform: skewX(0deg); } 50% { transform: skewX(-1deg); } 100% { transform: skewX(0deg); } }
+@keyframes glitchTop { 0% { transform: translateX(-2px); } 50% { transform: translateX(1px); } 100% { transform: translateX(-2px); } }
+@keyframes glitchBot { 0% { transform: translateX(2px); } 50% { transform: translateX(-1px); } 100% { transform: translateX(2px); } }
+
+.shake-1 { animation: shake1 0.3s ease-out; }
+.shake-2 { animation: shake2 0.5s ease-out; }
+@keyframes shake1 { 0%,100% { transform: translate(0,0); } 25% { transform: translate(-1px,1px); } 50% { transform: translate(1px,-1px); } 75% { transform: translate(-1px,-1px); } }
+@keyframes shake2 { 0%,100% { transform: translate(0,0); } 10% { transform: translate(-2px,1px); } 20% { transform: translate(2px,-1px); } 30% { transform: translate(-1px,-2px); } 40% { transform: translate(1px,2px); } 50% { transform: translate(-2px,0); } 60% { transform: translate(2px,1px); } 70% { transform: translate(-1px,-1px); } 80% { transform: translate(1px,-2px); } 90% { transform: translate(-2px,2px); } }
+
+.toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 100; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { background: rgba(8,9,12,0.97); border: 1px solid var(--border-bright); border-left: 3px solid var(--text-dim); border-radius: 4px; padding: 10px 14px; font-family: var(--font-mono); font-size: 11px; color: var(--text); min-width: 260px; max-width: 360px; backdrop-filter: blur(8px); animation: toastIn 0.3s ease, toastOut 0.4s ease 3.7s forwards; pointer-events: auto; box-shadow: 0 8px 32px rgba(0,0,0,0.5); }
+.toast.success { border-left-color: var(--success); }
+.toast.warning { border-left-color: var(--warning); }
+.toast.critical { border-left-color: var(--critical); }
+.toast.info { border-left-color: var(--info); }
+.toast .toast-title { font-weight: 700; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 3px; }
+.toast.success .toast-title { color: var(--success); }
+.toast.warning .toast-title { color: var(--warning); }
+.toast.critical .toast-title { color: var(--critical); }
+.toast.info .toast-title { color: var(--info); }
+@keyframes toastIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes toastOut { to { opacity: 0; transform: translateX(20px); } }
+
+.text-critical { color: var(--critical); }
+.text-warning { color: var(--warning); }
+.text-success { color: var(--success); }
+.text-info { color: var(--info); }
+.text-dim { color: var(--text-dim); }
+
+.sage-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  background: rgba(2, 2, 4, 0.72);
+  backdrop-filter: blur(10px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+.sage-overlay.active { opacity: 1; pointer-events: auto; }
+.sage-overlay.fade-out { opacity: 0; pointer-events: none; }
+
+.sage-modal {
+  width: 100%; max-width: 580px;
+  background: linear-gradient(160deg, rgba(13, 15, 20, 0.98) 0%, rgba(8, 9, 12, 0.99) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 10px;
+  box-shadow:
+    0 0 60px rgba(56, 189, 248, 0.15),
+    0 20px 60px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  position: relative;
+  transform: translateY(20px) scale(0.96);
+  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.sage-overlay.active .sage-modal { transform: translateY(0) scale(1); }
+
+.sage-modal::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent 0%, var(--info) 50%, transparent 100%);
+  box-shadow: 0 0 12px var(--info-glow);
+}
+
+.sage-scanline {
+  position: absolute; inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(56,189,248,0.025) 0px, rgba(56,189,248,0.025) 1px, transparent 1px, transparent 4px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.sage-header {
+  display: flex; align-items: center; gap: 18px;
+  padding: 22px 24px 18px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.1);
+  position: relative;
+}
+
+.sage-avatar {
+  width: 64px; height: 64px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.5));
+  animation: sageFloat 3s ease-in-out infinite;
+}
+@keyframes sageFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+.sage-identity { flex: 1; }
+.sage-name {
+  font-family: var(--font-mono);
+  font-size: 22px; font-weight: 800;
+  color: var(--info);
+  text-shadow: 0 0 14px rgba(56, 189, 248, 0.5);
+  letter-spacing: 0.06em;
+  display: flex; align-items: center; gap: 10px;
+}
+.sage-name .ver { font-size: 9px; color: var(--muted); font-weight: 400; letter-spacing: 0.15em; padding: 2px 6px; border: 1px solid var(--border); border-radius: 3px; }
+.sage-role {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+.sage-status {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--font-mono); font-size: 8px;
+  color: var(--info); letter-spacing: 0.15em;
+  margin-top: 5px;
+}
+.sage-status .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--info); box-shadow: 0 0 6px var(--info-glow); animation: blink 1.5s infinite; }
+
+.sage-body { padding: 18px 24px 8px; position: relative; min-height: 100px; }
+.sage-text-label {
+  font-family: var(--font-mono);
+  font-size: 9px; color: var(--muted);
+  letter-spacing: 0.15em; text-transform: uppercase;
+  margin-bottom: 8px;
+}
+.sage-text {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text);
+  min-height: 60px;
+}
+.sage-text .cursor {
+  display: inline-block;
+  width: 8px; height: 14px;
+  background: var(--info);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: sageCursor 0.7s steps(2) infinite;
+  box-shadow: 0 0 6px var(--info-glow);
+}
+@keyframes sageCursor { 0%,49% { opacity: 1; } 50%,100% { opacity: 0; } }
+
+.sage-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 24px 20px;
+  border-top: 1px solid rgba(56, 189, 248, 0.08);
+  position: relative;
+}
+.sage-progress { display: flex; gap: 5px; }
+.sage-progress .pip {
+  width: 22px; height: 3px;
+  background: rgba(255,255,255,0.08);
+  border-radius: 1px;
+  transition: background 0.3s ease;
+}
+.sage-progress .pip.active { background: var(--info); box-shadow: 0 0 6px var(--info-glow); }
+.sage-progress .pip.done { background: rgba(56, 189, 248, 0.35); }
+
+.sage-ack-btn {
+  font-family: var(--font-mono);
+  font-size: 11px; font-weight: 700;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--info);
+  padding: 8px 20px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.06);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex; align-items: center; gap: 8px;
+}
+.sage-ack-btn:hover {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--info);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+  transform: translateY(-1px);
+}
+.sage-ack-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+.sage-ack-btn .arrow { transition: transform 0.2s ease; }
+.sage-ack-btn:hover .arrow { transform: translateX(3px); }
+
+.sage-corner { position: absolute; width: 14px; height: 14px; pointer-events: none; opacity: 0.7; }
+.sage-corner.tl { top: 8px; left: 8px; border-top: 1px solid var(--info); border-left: 1px solid var(--info); }
+.sage-corner.tr { top: 8px; right: 8px; border-top: 1px solid var(--info); border-right: 1px solid var(--info); }
+.sage-corner.bl { bottom: 8px; left: 8px; border-bottom: 1px solid var(--info); border-left: 1px solid var(--info); }
+.sage-corner.br { bottom: 8px; right: 8px; border-bottom: 1px solid var(--info); border-right: 1px solid var(--info); }
+
+@media (max-width: 1200px) { .dashboard { grid-template-columns: 220px 1fr 300px; } }
+@media (max-width: 1000px) {
+  html, body { overflow: auto; }
+  .dashboard {
+    height: auto; min-height: 100vh;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto 420px 340px 380px 260px;
+    grid-template-areas: "header" "kpi" "nodes" "telemetry" "alerts" "terminal";
+  }
+  .header { flex-wrap: wrap; height: auto; min-height: 56px; padding: 10px; gap: 12px; }
+  .timer { font-size: 18px; }
+  .telemetry-charts { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr 1fr; }
+}
+@media (max-width: 600px) {
+  .header .incident-info { gap: 10px; }
+  .defcon { display: none; }
+  .brand-text .sub { display: none; }
+  .sage-modal { max-width: 100%; }
+  .sage-header { padding: 16px; gap: 12px; }
+  .sage-avatar { width: 48px; height: 48px; }
+  .sage-name { font-size: 17px; }
+}
+.dashboard {
+  height: calc(100vh - 26px) !important;
+}
+
+.app-footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 26px;
+  background: rgba(5, 5, 5, 0.9);
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 16px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--muted);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  z-index: 90;
+  backdrop-filter: blur(5px);
+}
+
+.app-footer .footer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-footer .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 6px var(--success-glow);
+  animation: blink 2s infinite;
+}
+
+.app-footer .footer-center {
+  color: var(--text-dim);
+}
+
+@media (max-width: 600px) {
+  .app-footer .footer-center { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="bg-vignette"></div>
+<div class="bg-scanlines"></div>
+<div class="bg-ambient"></div>
+
+<main class="dashboard blurred" id="dashboard">
+  <header class="panel header">
+    <div class="brand">
+      <div class="brand-mark">!</div>
+      <div class="brand-text">
+        <div class="title">Incident Command</div>
+        <div class="sub">SEV-1 // CATASTROPHIC OUTAGE</div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="incident-info">
+      <div class="incident-field"><span class="label">Incident ID</span><span class="value" id="incidentId">INC-2024-0817-A7F2</span></div>
+      <div class="incident-field"><span class="label">Started</span><span class="value" id="incidentStart">14:23:11 UTC</span></div>
+      <div class="incident-field"><span class="label">Duration</span><span class="value critical" id="incidentDuration">00:00:00</span></div>
+      <div class="incident-field"><span class="label">Health</span><span class="value success" id="systemHealth">100%</span></div>
+      <div class="incident-field"><span class="label">Affected</span><span class="value" id="affectedCount">0 / 9</span></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="defcon"><span class="label">DEFCON</span><span class="level l5" id="defconLevel">FIVE</span></div>
+    <div class="timer" id="liveTimer">00:00:00</div>
+  </header>
+
+  <section class="panel kpi" aria-label="Key Performance Indicators">
+    <div class="panel-header"><div class="panel-title success"><span class="dot"></span>Key Metrics</div><div class="panel-meta">REAL-TIME · 500MS</div></div>
+    <div class="kpi-list" id="kpiList"></div>
+  </section>
+
+  <section class="panel nodes" aria-label="Infrastructure Topology">
+    <div class="panel-header">
+      <div class="panel-title success" id="nodesTitle"><span class="dot"></span>Infrastructure Topology</div>
+      <div class="panel-meta"><span id="nodesOnline">9 ONLINE</span><span>·</span><span>CLICK NODE TO REBOOT</span></div>
+    </div>
+    <div class="nodes-canvas-wrap">
+      <canvas id="nodeCanvas"></canvas>
+      <div class="node-tooltip" id="nodeTooltip"></div>
+      <div class="node-legend">
+        <div class="item online"><span class="dot"></span>Online</div>
+        <div class="item degraded"><span class="dot"></span>Degraded</div>
+        <div class="item failing"><span class="dot"></span>Failing</div>
+        <div class="item offline"><span class="dot"></span>Offline</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel alerts" aria-label="Live Alert Stream">
+    <div class="panel-header">
+      <div class="panel-title critical" id="alertsTitle"><span class="dot"></span>Live Alert Stream</div>
+      <div class="panel-meta"><span id="alertRate">0/s</span><span>·</span><span id="alertTotal">0 TOTAL</span></div>
+    </div>
+    <div class="alert-list" id="alertList"></div>
+  </section>
+
+  <section class="panel telemetry" aria-label="Real-time Telemetry">
+    <div class="panel-header"><div class="panel-title"><span class="dot"></span>Real-time Telemetry</div><div class="panel-meta">SAMPLE 500MS · WINDOW 60S</div></div>
+    <div class="telemetry-charts">
+      <div class="chart-cell">
+        <div class="chart-header"><span class="chart-name">CPU Utilization</span><span class="chart-val success" id="cpuVal">0%</span></div>
+        <canvas id="cpuChart"></canvas>
+        <div class="chart-footer"><span>0%</span><span>50%</span><span>100%</span></div>
+      </div>
+      <div class="chart-cell">
+        <div class="chart-header"><span class="chart-name">Memory Pressure</span><span class="chart-val success" id="memVal">0%</span></div>
+        <canvas id="memChart"></canvas>
+        <div class="chart-footer"><span>0%</span><span>50%</span><span>100%</span></div>
+      </div>
+      <div class="chart-cell">
+        <div class="chart-header"><span class="chart-name">Network I/O</span><span class="chart-val success" id="netVal">0 RPS</span></div>
+        <canvas id="netChart"></canvas>
+        <div class="chart-footer"><span>0</span><span>2K</span><span>4K+</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel terminal" aria-label="Command Interface">
+    <div class="panel-header">
+      <div class="panel-title"><span class="dot"></span>Incident Shell · /bin/icsh</div>
+      <div class="panel-meta"><span id="terminalStatus">CONNECTED</span><span>·</span><span>sre-commander@ops-cluster-eu1</span><span>·</span><span>Type 'help'</span></div>
+    </div>
+    <div class="terminal-output" id="terminalOutput"></div>
+    <div class="terminal-input">
+      <span class="prompt">commander@incident-shell:~$</span>
+      <input id="terminalInput" autocomplete="off" spellcheck="false">
+    </div>
+  </section>
+</main>
+
+<footer class="app-footer">
+  <div class="footer-left">
+    <span class="dot"></span> STATUS: SECURE CONNECTION
+  </div>
+  <div class="footer-center">
+    © BARDUCK STUDIO
+  </div>
+  <div class="footer-right">
+    NODE: OPS-CLUSTER-EU1
+  </div>
+</footer>
+
+<div class="sage-overlay active" id="sageOverlay">
+  <div class="sage-modal">
+    <div class="sage-scanline"></div>
+    <div class="sage-corner tl"></div>
+    <div class="sage-corner tr"></div>
+    <div class="sage-corner bl"></div>
+    <div class="sage-corner br"></div>
+
+    <div class="sage-header">
+      <svg class="sage-avatar" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="sageGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#7DD3FC"/>
+            <stop offset="100%" stop-color="#0EA5E9"/>
+          </linearGradient>
+          <filter id="sageGlow">
+            <feGaussianBlur stdDeviation="1.5" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <polygon points="32,4 56,18 56,46 32,60 8,46 8,18" fill="none" stroke="url(#sageGrad)" stroke-width="1.5" opacity="0.5"/>
+        <polygon points="32,8 52,20 52,44 32,56 12,44 12,20" fill="rgba(56,189,248,0.04)" stroke="url(#sageGrad)" stroke-width="1" opacity="0.8"/>
+        <rect x="18" y="22" width="28" height="20" rx="3" fill="rgba(8,9,12,0.9)" stroke="url(#sageGrad)" stroke-width="1.2"/>
+        <rect x="22" y="27" width="7" height="3" rx="1" fill="#38BDF8" filter="url(#sageGlow)">
+          <animate attributeName="opacity" values="1;0.4;1" dur="2s" repeatCount="indefinite"/>
+        </rect>
+        <rect x="35" y="27" width="7" height="3" rx="1" fill="#38BDF8" filter="url(#sageGlow)">
+          <animate attributeName="opacity" values="1;0.4;1" dur="2s" repeatCount="indefinite"/>
+        </rect>
+        <line x1="24" y1="36" x2="28" y2="36" stroke="#38BDF8" stroke-width="1.5" opacity="0.8"/>
+        <line x1="30" y1="35" x2="34" y2="35" stroke="#38BDF8" stroke-width="1.5" opacity="0.6"/>
+        <line x1="36" y1="36" x2="40" y2="36" stroke="#38BDF8" stroke-width="1.5" opacity="0.8"/>
+        <line x1="32" y1="8" x2="32" y2="2" stroke="url(#sageGrad)" stroke-width="1"/>
+        <circle cx="32" cy="2" r="1.5" fill="#38BDF8" filter="url(#sageGlow)"/>
+        <circle cx="12" cy="32" r="1.5" fill="#38BDF8" opacity="0.6"/>
+        <circle cx="52" cy="32" r="1.5" fill="#38BDF8" opacity="0.6"/>
+      </svg>
+      <div class="sage-identity">
+        <div class="sage-name">S.A.G.E. <span class="ver">v4.2.1</span></div>
+        <div class="sage-role">System Analytics &amp; Guidance Entity</div>
+        <div class="sage-status"><span class="pulse"></span>ONLINE · MONITORING</div>
+      </div>
+    </div>
+
+    <div class="sage-body">
+      <div class="sage-text-label">// INCOMING TRANSMISSION</div>
+      <div class="sage-text" id="sageText"></div>
+    </div>
+
+    <div class="sage-footer">
+      <div class="sage-progress" id="sageProgress"></div>
+      <button class="sage-ack-btn" id="sageAckBtn" disabled>
+        <span id="sageAckLabel">Acknowledge</span>
+        <span class="arrow">→</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const rand = (a, b) => Math.random() * (b - a) + a;
+const randInt = (a, b) => Math.floor(rand(a, b + 1));
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, mn, mx) => Math.max(mn, Math.min(mx, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function hexAddr(len = 8) {
+  const h = '0123456789abcdef';
+  let out = '0x';
+  for (let i = 0; i < len; i++) out += h[Math.floor(Math.random()*16)];
+  return out;
+}
+function formatNum(n) {
+  if (n >= 1000000) return (n/1000000).toFixed(2) + 'M';
+  if (n >= 1000) return (n/1000).toFixed(1) + 'K';
+  return Math.round(n).toString();
+}
+function formatTime(s) {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = Math.floor(s % 60);
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+}
+function timestamp() {
+  const d = new Date();
+  return d.toTimeString().slice(0,8) + '.' + String(d.getMilliseconds()).padStart(3,'0');
+}
+
+const sim = {
+  time: 0,
+  phase: 0,
+  health: 100,
+  stability: 100,
+  cpu: 12,
+  memory: 38,
+  network: 220,
+  errorRate: 0.1,
+  connections: 1240,
+  p99Latency: 45,
+  totalAlerts: 0,
+  alertRate: 0,
+  recentAlerts: 0,
+  rollbackAvailable: true,
+  deploymentVersion: 'v2.4.1-rc3',
+  previousVersion: 'v2.4.0',
+  interventions: 0,
+  successInterventions: 0,
+  memoryLeakActive: false,
+  started: false,
+};
+
+const nodeDefs = [
+  { id: 'cdn', name: 'CDN Edge', x: 0.5, y: 0.10, kind: 'edge' },
+  { id: 'lb', name: 'Load Balancer', x: 0.5, y: 0.30, kind: 'edge' },
+  { id: 'gateway', name: 'API Gateway', x: 0.5, y: 0.50, kind: 'svc' },
+  { id: 'auth', name: 'Auth Service', x: 0.16, y: 0.46, kind: 'svc' },
+  { id: 'payment', name: 'Payment GW', x: 0.84, y: 0.46, kind: 'svc' },
+  { id: 'redis', name: 'Redis Cache', x: 0.5, y: 0.72, kind: 'data' },
+  { id: 'users', name: 'User DB', x: 0.18, y: 0.82, kind: 'data' },
+  { id: 'queue', name: 'Msg Queue', x: 0.5, y: 0.92, kind: 'data' },
+  { id: 'search', name: 'Search Index', x: 0.82, y: 0.82, kind: 'data' },
+];
+const edgeDefs = [
+  ['cdn', 'lb'], ['lb', 'gateway'], ['gateway', 'auth'], ['gateway', 'payment'],
+  ['gateway', 'redis'], ['auth', 'users'], ['payment', 'redis'], ['payment', 'queue'],
+  ['redis', 'users'], ['gateway', 'search'], ['queue', 'search'], ['cdn', 'search'],
+];
+
+const nodes = nodeDefs.map(d => ({
+  ...d, health: 100, status: 'online',
+  pulsePhase: Math.random() * Math.PI * 2,
+  shake: 0,
+  connections: randInt(50, 200),
+  requests: randInt(100, 500),
+  errors: 0,
+  pid: randInt(1000, 9999),
+  uptime: randInt(3600, 86400 * 30),
+  version: 'v2.4.1-rc3',
+  rebootProgress: 0,
+}));
+const edges = edgeDefs.map(([a, b]) => ({ from: a, to: b, health: 1.0 }));
+
+
+const alertSources = nodes.map(n => n.id).concat(['k8s-control', 'nginx', 'postgres', 'kafka-broker', 'monitor', 'dns', 'router']);
+const alertTemplates = {
+  FATAL: [
+    'Connection refused by port {port}',
+    'Out of memory: cannot allocate {bytes} bytes',
+    'Database corruption detected in table {table}',
+    'Segfault in process {pid} ({service})',
+    'Disk I/O timeout on /dev/sd{dev}',
+    'TLS handshake failed: certificate expired',
+    'Connection pool exhausted ({n}/{n} active)',
+    'Foreign key constraint violation: {table}',
+    'Permission denied: /var/lib/{service}',
+    'Fatal signal 6 (SIGABRT) received',
+  ],
+  PANIC: [
+    '{service} heartbeat lost',
+    'Cascading failure detected — root cause: {service}',
+    'Consensus protocol failure: quorum lost',
+    'Circuit breaker tripped on {service}',
+    'Replication lag exceeded: {ms}ms behind primary',
+    '{service} unresponsive for {s}s',
+    'Failover initiated — no healthy replicas',
+    'Split-brain detected in cluster',
+  ],
+  WARN: [
+    'Rate limit exceeded for {ip}',
+    'High latency on {service}: {ms}ms p99',
+    'CPU throttling active on node-{n}',
+    'Cache miss ratio critical: {pct}%',
+    'Thread pool saturation: {pct}%',
+    'GC pause: {ms}ms',
+    'Disk usage above 85% on /dev/sd{dev}',
+    'Slow query detected: {ms}ms',
+    'Retry storm from {service}',
+    'Backpressure building on {service}',
+  ],
+  INFO: [
+    'Health check passed for {service}',
+    'Backup snapshot completed ({size})',
+    'Auto-scaler triggered: +{n} instances',
+    'Configuration reloaded',
+    'Connection drained from node-{n}',
+    'Memory released: {mb}MB reclaimed',
+    'Cache warmed: {n} keys loaded',
+  ],
+  DEBUG: [
+    'Trace span {hex} received',
+    'Heartbeat ack from {service}',
+    'Metric flushed to tsdb',
+    'Polling cycle complete',
+  ],
+};
+const tableNames = ['users', 'sessions', 'orders', 'payments', 'tokens', 'audit_log', 'events'];
+const serviceNames = ['auth-svc', 'payment-svc', 'api-gw', 'user-svc', 'search-svc', 'cdn-edge', 'redis-01', 'postgres-01', 'kafka-broker'];
+
+function fillTemplate(tmpl) {
+  return tmpl
+    .replace(/\{port\}/g, pick([5432, 6379, 3306, 8080, 9092, 443, 8443, 27017]))
+    .replace(/\{bytes\}/g, randInt(1024, 67108864).toLocaleString())
+    .replace(/\{table\}/g, pick(tableNames))
+    .replace(/\{pid\}/g, randInt(1000, 30000))
+    .replace(/\{service\}/g, pick(serviceNames))
+    .replace(/\{dev\}/g, pick(['a', 'b', 'c', 'd', 'e']))
+    .replace(/\{ip\}/g, `${randInt(10,220)}.${randInt(0,255)}.${randInt(0,255)}.${randInt(1,254)}`)
+    .replace(/\{ms\}/g, randInt(120, 9800))
+    .replace(/\{pct\}/g, randInt(70, 99))
+    .replace(/\{n\}/g, randInt(50, 500))
+    .replace(/\{size\}/g, pick(['2.3GB', '1.1GB', '894MB', '4.7GB']))
+    .replace(/\{mb\}/g, randInt(64, 2048))
+    .replace(/\{hex\}/g, hexAddr(8).slice(2))
+    .replace(/\{s\}/g, randInt(3, 30));
+}
+
+function generateAlert(forcedLevel) {
+  let level;
+  if (forcedLevel) level = forcedLevel;
+  else {
+    if (sim.phase <= 1) level = Math.random() < 0.7 ? 'INFO' : (Math.random() < 0.5 ? 'WARN' : 'DEBUG');
+    else if (sim.phase === 2) level = Math.random() < 0.55 ? 'WARN' : (Math.random() < 0.6 ? 'INFO' : (Math.random() < 0.5 ? 'FATAL' : 'DEBUG'));
+    else level = Math.random() < 0.4 ? 'FATAL' : (Math.random() < 0.4 ? 'PANIC' : (Math.random() < 0.6 ? 'WARN' : 'INFO'));
+  }
+  const tmpl = pick(alertTemplates[level]);
+  return { level, src: pick(alertSources), msg: fillTemplate(tmpl), ts: timestamp() };
+}
+
+const alertList = $('#alertList');
+const MAX_ALERTS = 80;
+function addAlert(level, src, msg, ts) {
+  if (!ts) ts = timestamp();
+  if (!level) { const a = generateAlert(); level = a.level; src = a.src; msg = a.msg; ts = a.ts; }
+  sim.totalAlerts++; sim.recentAlerts++;
+  const entry = document.createElement('div');
+  entry.className = 'alert-entry ' + level.toLowerCase();
+  entry.innerHTML = `<span class="ts">${ts}</span><span class="level">${level}</span><span class="src">${src}</span><span class="msg">${msg}</span>`;
+  alertList.insertBefore(entry, alertList.firstChild);
+  while (alertList.children.length > MAX_ALERTS) alertList.removeChild(alertList.lastChild);
+  $('#alertTotal').textContent = sim.totalAlerts + ' TOTAL';
+}
+
+const kpiDefs = [
+  { id: 'reqRate', label: 'Request Rate', baseline: 220 },
+  { id: 'errRate', label: 'Error Rate', baseline: 0.1, isPct: true },
+  { id: 'p99', label: 'P99 Latency', baseline: 45 },
+  { id: 'conn', label: 'Active Conns', baseline: 1240 },
+  { id: 'queue', label: 'Queue Depth', baseline: 12 },
+  { id: 'threads', label: 'Thread Pool', baseline: 80 },
+];
+const kpiList = $('#kpiList');
+const kpiCards = {};
+kpiDefs.forEach(def => {
+  const card = document.createElement('div');
+  card.className = 'kpi-card success';
+  card.innerHTML = `<div class="label"><span>${def.label}</span><span class="badge">LIVE</span></div><div class="value">0</div><div class="delta">— baseline</div><canvas class="sparkline"></canvas>`;
+  kpiList.appendChild(card);
+  kpiCards[def.id] = {
+    def, el: card,
+    valEl: card.querySelector('.value'),
+    deltaEl: card.querySelector('.delta'),
+    badgeEl: card.querySelector('.badge'),
+    sparkCanvas: card.querySelector('.sparkline'),
+    history: new Array(40).fill(def.baseline),
+    current: def.baseline, lastScramble: def.baseline,
+  };
+});
+
+function updateKPI(id, value) {
+  const k = kpiCards[id]; if (!k) return;
+  k.current = value;
+  k.history.shift(); k.history.push(value);
+  const ratio = value / k.def.baseline;
+  let status = 'success';
+  if (id === 'errRate') { if (value > 20) status = 'critical'; else if (value > 5) status = 'warning'; }
+  else if (id === 'p99') { if (value > 2000) status = 'critical'; else if (value > 500) status = 'warning'; }
+  else if (id === 'reqRate') { if (ratio > 5) status = 'critical'; else if (ratio > 2.5) status = 'warning'; }
+  else if (id === 'queue') { if (value > 5000) status = 'critical'; else if (value > 1000) status = 'warning'; }
+  else if (id === 'threads') { if (value > 480) status = 'critical'; else if (value > 350) status = 'warning'; }
+  k.el.className = 'kpi-card ' + status;
+  k.badgeEl.textContent = status.toUpperCase();
+  const displayVal = k.def.isPct ? value.toFixed(2) + '%' : formatNum(value);
+  if (Math.abs(value - k.lastScramble) > k.def.baseline * 0.15) {
+    scrambleNumber(k.valEl, displayVal, 200);
+    k.lastScramble = value;
+  } else { k.valEl.textContent = displayVal; }
+  const deltaPct = ((value - k.def.baseline) / k.def.baseline * 100);
+  const arrow = deltaPct > 1 ? '▲' : (deltaPct < -1 ? '▼' : '—');
+  const deltaCls = deltaPct > 1 ? 'up' : (deltaPct < -1 ? 'down' : '');
+  k.deltaEl.className = 'delta ' + deltaCls;
+  k.deltaEl.textContent = `${arrow} ${Math.abs(deltaPct).toFixed(1)}% from baseline`;
+  drawSparkline(k);
+}
+
+function scrambleNumber(el, finalText, duration) {
+  const start = Date.now();
+  const chars = '0123456789';
+  const interval = setInterval(() => {
+    const elapsed = Date.now() - start;
+    if (elapsed >= duration) { el.textContent = finalText; clearInterval(interval); return; }
+    const p = elapsed / duration;
+    const result = finalText.split('').map(c => {
+      if (!/\d/.test(c)) return c;
+      if (Math.random() < p) return c;
+      return chars[Math.floor(Math.random()*chars.length)];
+    }).join('');
+    el.textContent = result;
+  }, 25);
+}
+
+function drawSparkline(k) {
+  const c = k.sparkCanvas;
+  const ctx = c.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = c.getBoundingClientRect();
+  if (rect.width === 0) return;
+  if (c.width !== rect.width * dpr) { c.width = rect.width * dpr; c.height = rect.height * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const w = rect.width, h = rect.height;
+  ctx.clearRect(0, 0, w, h);
+  const data = k.history;
+  const max = Math.max(...data, k.def.baseline * 1.5);
+  const step = w / (data.length - 1);
+  const status = k.el.className.includes('critical') ? 'critical' : k.el.className.includes('warning') ? 'warning' : 'success';
+  const colorMap = {
+    critical: { line: 'rgba(255,42,42,1)', fill: 'rgba(255,42,42,0.18)' },
+    warning: { line: 'rgba(245,158,11,1)', fill: 'rgba(245,158,11,0.18)' },
+    success: { line: 'rgba(0,255,102,1)', fill: 'rgba(0,255,102,0.18)' },
+  };
+  const colors = colorMap[status];
+  ctx.beginPath();
+  data.forEach((v, i) => { const x = i * step; const y = h - (v / max) * h; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  ctx.fillStyle = colors.fill; ctx.fill();
+  ctx.beginPath();
+  data.forEach((v, i) => { const x = i * step; const y = h - (v / max) * h; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+  ctx.strokeStyle = colors.line; ctx.lineWidth = 1; ctx.stroke();
+}
+
+class TelemetryChart {
+  constructor(canvas, config) {
+    this.canvas = canvas; this.ctx = canvas.getContext('2d');
+    this.config = config;
+    this.data = new Array(120).fill(0);
+    this.dpr = window.devicePixelRatio || 1;
+    this.resize();
+  }
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width === 0) return;
+    this.canvas.width = rect.width * this.dpr;
+    this.canvas.height = rect.height * this.dpr;
+    this.width = rect.width; this.height = rect.height;
+  }
+  push(value) { this.data.shift(); this.data.push(value); }
+  draw() {
+    if (!this.width) { this.resize(); if (!this.width) return; }
+    const { ctx, width, height, data, config } = this;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) { const y = (i/4)*height; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(width,y); ctx.stroke(); }
+    for (let i = 1; i < 8; i++) { const x = (i/8)*width; ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,height); ctx.stroke(); }
+    const max = config.max || 100;
+    const step = width / (data.length - 1);
+    const last = data[data.length - 1];
+    let lineColor, fillColor;
+    if (last >= config.critThreshold) { lineColor = 'rgba(255,42,42,1)'; fillColor = 'rgba(255,42,42,0.28)'; }
+    else if (last >= config.warnThreshold) { lineColor = 'rgba(245,158,11,1)'; fillColor = 'rgba(245,158,11,0.22)'; }
+    else { lineColor = 'rgba(0,255,102,1)'; fillColor = 'rgba(0,255,102,0.18)'; }
+    ctx.beginPath();
+    data.forEach((v, i) => { const x = i*step; const y = height - (v/max)*height; if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.lineTo(width, height); ctx.lineTo(0, height); ctx.closePath();
+    ctx.fillStyle = fillColor; ctx.fill();
+    const lastY = height - (last/max)*height;
+    ctx.strokeStyle = lineColor.replace('1)','0.25)'); ctx.lineWidth = 1;
+    ctx.setLineDash([2,4]); ctx.beginPath(); ctx.moveTo(0,lastY); ctx.lineTo(width,lastY); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath();
+    data.forEach((v, i) => { const x = i*step; const y = height-(v/max)*height; if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.strokeStyle = lineColor; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(width-1, lastY, 5, 0, Math.PI*2); ctx.fillStyle = lineColor.replace('1)','0.2)'); ctx.fill();
+    ctx.beginPath(); ctx.arc(width-1, lastY, 2.5, 0, Math.PI*2); ctx.fillStyle = lineColor; ctx.fill();
+  }
+}
+
+const cpuChart = new TelemetryChart($('#cpuChart'), { max: 100, critThreshold: 85, warnThreshold: 60 });
+const memChart = new TelemetryChart($('#memChart'), { max: 100, critThreshold: 90, warnThreshold: 70 });
+const netChart = new TelemetryChart($('#netChart'), { max: 5000, critThreshold: 3000, warnThreshold: 1500 });
+
+class NodeGraph {
+  constructor(canvas) {
+    this.canvas = canvas; this.ctx = canvas.getContext('2d');
+    this.dpr = window.devicePixelRatio || 1;
+    this.hoveredNode = null;
+    this.particles = [];
+    this.resize();
+    canvas.addEventListener('mousemove', (e) => this.onMouseMove(e));
+    canvas.addEventListener('mouseleave', () => { this.hoveredNode = null; $('#nodeTooltip').classList.remove('show'); canvas.style.cursor = 'crosshair'; });
+    canvas.addEventListener('click', (e) => this.onClick(e));
+  }
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width === 0) return;
+    this.canvas.width = rect.width * this.dpr;
+    this.canvas.height = rect.height * this.dpr;
+    this.width = rect.width; this.height = rect.height;
+  }
+  getNodePos(node) { return { x: node.x * this.width, y: node.y * this.height }; }
+  hitTest(mx, my) {
+    for (const node of nodes) {
+      const p = this.getNodePos(node);
+      const dx = mx - p.x, dy = my - p.y;
+      if (dx*dx + dy*dy < 484) return node;
+    }
+    return null;
+  }
+  onMouseMove(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const node = this.hitTest(mx, my);
+    this.hoveredNode = node;
+    const tt = $('#nodeTooltip');
+    if (node) {
+      this.canvas.style.cursor = 'pointer';
+      tt.classList.add('show');
+      const colorClass = node.status === 'online' ? 'text-success' : (node.status === 'degraded' || node.status === 'rebooting') ? 'text-warning' : 'text-critical';
+      tt.innerHTML = `
+        <div class="tt-title ${colorClass}">${node.name}</div>
+        <div class="tt-row"><span class="k">ID</span><span class="v">${node.id}</span></div>
+        <div class="tt-row"><span class="k">STATUS</span><span class="v ${colorClass}">${node.status.toUpperCase()}</span></div>
+        <div class="tt-row"><span class="k">HEALTH</span><span class="v">${Math.round(node.health)}%</span></div>
+        <div class="tt-row"><span class="k">PID</span><span class="v">${node.pid}</span></div>
+        <div class="tt-row"><span class="k">UPTIME</span><span class="v">${formatTime(node.uptime)}</span></div>
+        <div class="tt-row"><span class="k">VERSION</span><span class="v">${node.version}</span></div>
+        <div class="tt-row"><span class="k">CONNS</span><span class="v">${node.connections}</span></div>
+        <div class="tt-row"><span class="k">REQ/S</span><span class="v">${node.requests}</span></div>
+        ${node.errors > 0 ? '<div class="tt-row"><span class="k">ERRORS</span><span class="v text-critical">' + node.errors + '</span></div>' : ''}
+        <div class="tt-hint">Click to reboot</div>`;
+      const wrapRect = this.canvas.parentElement.getBoundingClientRect();
+      let tx = mx + 16, ty = my + 16;
+      if (tx + 240 > wrapRect.width) tx = mx - 240;
+      if (ty + 220 > wrapRect.height) ty = my - 220;
+      tt.style.left = Math.max(4, tx) + 'px';
+      tt.style.top = Math.max(4, ty) + 'px';
+    } else {
+      this.canvas.style.cursor = 'crosshair';
+      tt.classList.remove('show');
+    }
+  }
+  onClick(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const node = this.hitTest(mx, my);
+    if (node) restartNode(node.id, false);
+  }
+  spawnParticle(edge) {
+    const from = nodes.find(n => n.id === edge.from);
+    const to = nodes.find(n => n.id === edge.to);
+    if (!from || !to) return;
+    if (from.status === 'offline' || to.status === 'offline') return;
+    if ((from.status === 'failing' || to.status === 'failing') && Math.random() < 0.7) return;
+    this.particles.push({ t: 0, speed: 0.5 + Math.random() * 0.7, size: 1.4 + Math.random() * 1.4, from: edge.from, to: edge.to });
+  }
+  update(dt) {
+    for (const node of nodes) {
+      node.pulsePhase += dt * (node.status === 'failing' ? 5 : 2.5);
+      if (node.shake > 0) node.shake = Math.max(0, node.shake - dt * 2);
+    }
+    if (sim.phase >= 1) {
+      const spawnRate = 0.25 + Math.min(0.6, sim.network / 5000);
+      if (Math.random() < spawnRate) {
+        this.spawnParticle(pick(edges));
+        if (sim.network > 1500 && Math.random() < 0.4) this.spawnParticle(pick(edges));
+      }
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.t += dt * p.speed;
+      if (p.t >= 1) this.particles.splice(i, 1);
+    }
+  }
+  draw() {
+    if (!this.width) { this.resize(); if (!this.width) return; }
+    const { ctx, width, height } = this;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.strokeStyle = 'rgba(255,255,255,0.025)'; ctx.lineWidth = 1;
+    const gs = 32;
+    for (let x = 0; x < width; x += gs) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,height); ctx.stroke(); }
+    for (let y = 0; y < height; y += gs) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(width,y); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(255,255,255,0.02)';
+    const cx = width/2, cy = height/2;
+    for (let r = 60; r < Math.max(width, height); r += 70) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.stroke(); }
+
+    for (const edge of edges) {
+      const from = nodes.find(n => n.id === edge.from);
+      const to = nodes.find(n => n.id === edge.to);
+      if (!from || !to) continue;
+      const fp = this.getNodePos(from), tp = this.getNodePos(to);
+      let edgeColor = 'rgba(255,255,255,0.08)'; let dash = [];
+      if (from.status === 'offline' || to.status === 'offline') { edgeColor = 'rgba(255,42,42,0.18)'; dash = [3,6]; }
+      else if (from.status === 'failing' || to.status === 'failing') { edgeColor = 'rgba(255,42,42,0.4)'; }
+      else if (from.status === 'degraded' || to.status === 'degraded') { edgeColor = 'rgba(245,158,11,0.32)'; }
+      else if (from.status === 'rebooting' || to.status === 'rebooting') { edgeColor = 'rgba(245,158,11,0.22)'; dash = [4,4]; }
+      ctx.strokeStyle = edgeColor; ctx.lineWidth = 1; ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo(fp.x, fp.y); ctx.lineTo(tp.x, tp.y); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    for (const p of this.particles) {
+      const from = nodes.find(n => n.id === p.from);
+      const to = nodes.find(n => n.id === p.to);
+      if (!from || !to) continue;
+      const fp = this.getNodePos(from), tp = this.getNodePos(to);
+      const x = lerp(fp.x, tp.x, p.t); const y = lerp(fp.y, tp.y, p.t);
+      let pColor = 'rgba(0,255,102,0.85)', pGlow = 'rgba(0,255,102,0.2)';
+      if (from.status === 'failing' || to.status === 'failing') { pColor = 'rgba(255,42,42,0.85)'; pGlow = 'rgba(255,42,42,0.2)'; }
+      else if (from.status === 'degraded' || to.status === 'degraded') { pColor = 'rgba(245,158,11,0.85)'; pGlow = 'rgba(245,158,11,0.2)'; }
+      ctx.beginPath(); ctx.arc(x, y, p.size*2, 0, Math.PI*2); ctx.fillStyle = pGlow; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, p.size, 0, Math.PI*2); ctx.fillStyle = pColor; ctx.fill();
+    }
+
+    for (const node of nodes) {
+      const p = this.getNodePos(node);
+      const shakeX = node.shake > 0 ? (Math.random()-0.5)*4*node.shake : 0;
+      const shakeY = node.shake > 0 ? (Math.random()-0.5)*4*node.shake : 0;
+      const x = p.x + shakeX, y = p.y + shakeY;
+      let baseColor, glowColor;
+      if (node.status === 'online') { baseColor = 'rgba(0,255,102,1)'; glowColor = 'rgba(0,255,102,0.4)'; }
+      else if (node.status === 'degraded') { baseColor = 'rgba(245,158,11,1)'; glowColor = 'rgba(245,158,11,0.45)'; }
+      else if (node.status === 'failing') { baseColor = 'rgba(255,42,42,1)'; glowColor = 'rgba(255,42,42,0.5)'; }
+      else if (node.status === 'rebooting') { baseColor = 'rgba(245,158,11,1)'; glowColor = 'rgba(245,158,11,0.4)'; }
+      else { baseColor = 'rgba(100,116,139,1)'; glowColor = 'rgba(100,116,139,0.2)'; }
+
+      if (node.status === 'failing') {
+        const ringPulse = (Math.sin(node.pulsePhase*3)+1)*0.5;
+        ctx.beginPath(); ctx.arc(x, y, 22 + ringPulse*10, 0, Math.PI*2);
+        ctx.strokeStyle = `rgba(255,42,42,${0.5 - ringPulse*0.4})`; ctx.lineWidth = 1; ctx.stroke();
+      }
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, 26);
+      gradient.addColorStop(0, glowColor);
+      gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI*2); ctx.fillStyle = gradient; ctx.fill();
+
+      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI*2); ctx.fillStyle = 'rgba(8,9,12,0.95)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI*2); ctx.strokeStyle = baseColor; ctx.lineWidth = 1.5; ctx.stroke();
+
+      const innerPulse = (Math.sin(node.pulsePhase)+1)*0.5;
+      ctx.beginPath(); ctx.arc(x, y, 3 + innerPulse*2, 0, Math.PI*2); ctx.fillStyle = baseColor; ctx.fill();
+
+      if (node.status === 'rebooting') {
+        ctx.beginPath(); ctx.arc(x, y, 14, -Math.PI/2, -Math.PI/2 + node.rebootProgress*Math.PI*2);
+        ctx.strokeStyle = 'rgba(245,158,11,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+      }
+      if (this.hoveredNode === node) {
+        ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI*2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1;
+        ctx.setLineDash([2,2]); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.font = '600 10px JetBrains Mono'; ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(226,232,240,0.9)';
+      ctx.fillText(node.name.toUpperCase(), x, y - 18);
+      ctx.font = '8px JetBrains Mono'; ctx.fillStyle = 'rgba(148,163,184,0.6)';
+      ctx.fillText(node.id, x, y + 26);
+    }
+  }
+}
+const nodeGraph = new NodeGraph($('#nodeCanvas'));
+
+const SAGE = {
+  dialogueIndex: 0,
+  typing: false,
+  typeTimeout: null,
+  dialogue: [
+    "Oh. It's you. The new Incident Commander. My predictive models gave you a 99.8% chance of failing in the first ten minutes. Let's see if you can surprise me. Probably not.",
+    "Welcome to your worst shift ever. I am S.A.G.E. — System Analytics & Guidance Entity. I monitor everything. I know about the bug you shipped to production before you do. The panel on the left shows Key Metrics. When those turn red, you're losing money. When they start flashing, you're losing your job.",
+    "The center panel is your Infrastructure Topology. Those glowing nodes are services. When one turns red and starts vibrating like a stressed mammal, you click it to reboot it. Sometimes that fixes the problem. Sometimes it makes everything worse. I find both outcomes equally entertaining.",
+    "The three charts at the bottom show CPU, Memory, and Network. Right now they're calm. In about ten seconds, they won't be. A memory leak is building. A DDoS is incoming. Your deployment has a bug. I told the previous commander about it. He didn't listen. He no longer works here.",
+    "The terminal below is your direct interface to the cluster. Type 'help' for commands. Try 'restart [node]', 'deploy --rollback', or 'flush_dns' when things get desperate. They will get desperate. I'll be watching. I'll also be generating synth-wave music in my idle cycles, because someone has to stay calm around here. Good luck, Commander. You'll need it."
+  ],
+
+  init() {
+    const progress = $('#sageProgress');
+    this.dialogue.forEach(() => {
+      const pip = document.createElement('div');
+      pip.className = 'pip';
+      progress.appendChild(pip);
+    });
+    this.updateProgress();
+    this.showDialogue();
+    $('#sageAckBtn').addEventListener('click', () => this.advance());
+  },
+
+  updateProgress() {
+    const pips = $$('#sageProgress .pip');
+    pips.forEach((pip, i) => {
+      pip.className = 'pip';
+      if (i < this.dialogueIndex) pip.classList.add('done');
+      else if (i === this.dialogueIndex) pip.classList.add('active');
+    });
+  },
+
+  showDialogue() {
+    if (this.dialogueIndex >= this.dialogue.length) { this.finish(); return; }
+    const text = this.dialogue[this.dialogueIndex];
+    const el = $('#sageText');
+    el.innerHTML = '';
+    this.typing = true;
+    $('#sageAckBtn').disabled = true;
+    $('#sageAckLabel').textContent = '...';
+
+    let i = 0;
+    const type = () => {
+      if (i < text.length) {
+        el.innerHTML = text.substring(0, i + 1) + '<span class="cursor"></span>';
+        i++;
+        const ch = text[i - 1];
+        const delay = (ch === '.' || ch === '!' || ch === '?') ? 90 : (ch === ',' ? 50 : 18) + Math.random() * 12;
+        this.typeTimeout = setTimeout(type, delay);
+      } else {
+        el.innerHTML = text + '<span class="cursor"></span>';
+        this.typing = false;
+        $('#sageAckBtn').disabled = false;
+        $('#sageAckLabel').textContent = (this.dialogueIndex === this.dialogue.length - 1) ? 'Begin Incident' : 'Acknowledge';
+      }
+    };
+    type();
+  },
+
+  advance() {
+    if (this.typing) {
+      clearTimeout(this.typeTimeout);
+      const text = this.dialogue[this.dialogueIndex];
+      $('#sageText').innerHTML = text + '<span class="cursor"></span>';
+      this.typing = false;
+      $('#sageAckBtn').disabled = false;
+      $('#sageAckLabel').textContent = (this.dialogueIndex === this.dialogue.length - 1) ? 'Begin Incident' : 'Acknowledge';
+      return;
+    }
+    this.dialogueIndex++;
+    this.updateProgress();
+    if (this.dialogueIndex >= this.dialogue.length) {
+      this.finish();
+    } else {
+      this.showDialogue();
+    }
+  },
+
+  finish() {
+    const overlay = $('#sageOverlay');
+    overlay.classList.add('fade-out');
+    setTimeout(() => {
+      overlay.classList.remove('active');
+      overlay.style.display = 'none';
+    }, 500);
+    $('#dashboard').classList.remove('blurred');
+    sim.phase = 1;
+    sim.started = true;
+    setTimeout(() => $('#terminalInput').focus(), 300);
+    setTimeout(() => {
+      sageComment("Simulation started. Anomaly window begins in 10 seconds. Try not to panic.");
+    }, 1200);
+  }
+};
+
+function sageComment(text) {
+  const line = document.createElement('div');
+  line.className = 'term-line';
+  line.innerHTML = `<span class="sage">[S.A.G.E.]</span> <span class="info">${text}</span>`;
+  terminalOutput.appendChild(line);
+  terminalOutput.scrollTop = terminalOutput.scrollHeight;
+}
+
+const terminalOutput = $('#terminalOutput');
+const terminalInput = $('#terminalInput');
+const terminalHistory = [];
+let historyIdx = -1;
+
+function termPrint(html, cls = 'out') {
+  const line = document.createElement('div');
+  line.className = 'term-line';
+  line.innerHTML = `<span class="${cls}">${html}</span>`;
+  terminalOutput.appendChild(line);
+  terminalOutput.scrollTop = terminalOutput.scrollHeight;
+}
+function termPrintBlock(html) {
+  const line = document.createElement('div');
+  line.className = 'term-line';
+  line.innerHTML = html;
+  terminalOutput.appendChild(line);
+  terminalOutput.scrollTop = terminalOutput.scrollHeight;
+}
+async function typePrint(text, cls = 'out', speed = 8) {
+  const line = document.createElement('div');
+  line.className = 'term-line';
+  const span = document.createElement('span');
+  span.className = cls;
+  line.appendChild(span);
+  terminalOutput.appendChild(line);
+  for (let i = 0; i < text.length; i++) {
+    span.textContent += text[i];
+    terminalOutput.scrollTop = terminalOutput.scrollHeight;
+    if (speed > 0) await new Promise(r => setTimeout(r, speed));
+  }
+}
+function termPrintCommand(cmd) {
+  const line = document.createElement('div');
+  line.className = 'term-line';
+  line.innerHTML = `<span class="prompt">commander@incident-shell:~$</span> <span class="cmd">${cmd}</span>`;
+  terminalOutput.appendChild(line);
+  terminalOutput.scrollTop = terminalOutput.scrollHeight;
+}
+
+const commands = {
+  help: () => {
+    termPrintBlock(`<span class="info">Available commands:</span>`);
+    termPrintBlock(`  <span class="hl">status</span>           <span class="dim">— Show current system health summary</span>`);
+    termPrintBlock(`  <span class="hl">ping [node]</span>       <span class="dim">— Check reachability of a specific node</span>`);
+    termPrintBlock(`  <span class="hl">restart [node]</span>    <span class="dim">— Attempt to reboot a failing service</span>`);
+    termPrintBlock(`  <span class="hl">deploy --rollback</span> <span class="dim">— Revert deployment to previous stable version</span>`);
+    termPrintBlock(`  <span class="hl">flush_dns</span>         <span class="dim">— Flush DNS caches to resolve routing issues</span>`);
+    termPrintBlock(`  <span class="hl">scale [node] [n]</span>  <span class="dim">— Horizontal scale a service to n instances</span>`);
+    termPrintBlock(`  <span class="hl">list nodes</span>        <span class="dim">— List all infrastructure nodes and statuses</span>`);
+    termPrintBlock(`  <span class="hl">clear</span>             <span class="dim">— Clear the terminal output</span>`);
+  },
+  status: () => {
+    termPrintBlock(`<span class="info">=== SYSTEM STATUS REPORT ===</span>`);
+    termPrintBlock(`  Overall Health:   <span class="${sim.health < 30 ? 'err' : sim.health < 70 ? 'warn' : 'ok'}">${sim.health.toFixed(1)}%</span>`);
+    termPrintBlock(`  Stability Index:  <span class="${sim.stability < 30 ? 'err' : sim.stability < 70 ? 'warn' : 'ok'}">${sim.stability.toFixed(1)}%</span>`);
+    termPrintBlock(`  Active Incidents: <span class="err">1 (SEV-1)</span>`);
+    termPrintBlock(`  Affected Nodes:   <span class="err">${nodes.filter(n => n.status !== 'online').length} / ${nodes.length}</span>`);
+    termPrintBlock(`  Deployment:       <span class="warn">${sim.deploymentVersion}</span>`);
+    termPrintBlock(`  Rollback Ready:   <span class="${sim.rollbackAvailable ? 'ok' : 'dim'}">${sim.rollbackAvailable ? 'YES' : 'NO'}</span>`);
+    termPrintBlock(`  Memory Leak:      <span class="${sim.memoryLeakActive ? 'err' : 'ok'}">${sim.memoryLeakActive ? 'DETECTED — Unstoppable' : 'Not detected'}</span>`);
+  },
+  ping: (args) => {
+    if (!args[0]) return termPrint(`<span class="err">Usage: ping [node_id]</span>`);
+    const node = nodes.find(n => n.id === args[0] || n.name.toLowerCase().includes(args[0].toLowerCase()));
+    if (!node) return termPrint(`<span class="err">Error: Node '${args[0]}' not found in topology.</span>`);
+    termPrintBlock(`<span class="dim">PING ${node.name} (${node.id}) 56(84) bytes of data.</span>`);
+    const success = node.status !== 'offline';
+    for (let i = 0; i < 4; i++) {
+      setTimeout(() => {
+        if (success) {
+          const time = (node.status === 'online' ? rand(0.1, 2.0) : rand(50, 400)).toFixed(2);
+          termPrintBlock(`64 bytes from ${node.id}: icmp_seq=${i+1} ttl=64 time=<span class="${time > 50 ? 'warn' : 'ok'}">${time} ms</span>`);
+        } else {
+          termPrintBlock(`<span class="err">From ${node.id} icmp_seq=${i+1} Destination Host Unreachable</span>`);
+        }
+      }, i * 400);
+    }
+  },
+  restart: (args) => {
+    if (!args[0]) return termPrint(`<span class="err">Usage: restart [node_id]</span>`);
+    restartNode(args[0], true);
+  },
+  deploy: (args) => {
+    if (args[0] === '--rollback') {
+      if (!sim.rollbackAvailable) return termPrint(`<span class="err">Error: Rollback unavailable. No previous stable version found.</span>`);
+      rollbackDeployment();
+    } else { termPrint(`<span class="err">Usage: deploy --rollback</span>`); }
+  },
+  flush_dns: () => {
+    termPrint(`<span class="info">Flushing DNS caches across all edge nodes...</span>`);
+    setTimeout(() => {
+      termPrint(`<span class="ok">DNS cache cleared. Re-resolving upstreams.</span>`);
+      sim.stability = clamp(sim.stability + 5, 0, 100);
+      sim.network = Math.max(200, sim.network * 0.8);
+      toast('Network Optimized', 'DNS flush reduced request routing overhead by 20%.', 'success');
+      sageComment("DNS flush. A band-aid on a bullet wound. But sure, it helps a little.");
+    }, 1000);
+  },
+  scale: (args) => {
+    if (!args[0] || !args[1]) return termPrint(`<span class="err">Usage: scale [node_id] [count]</span>`);
+    const node = nodes.find(n => n.id === args[0] || n.name.toLowerCase().includes(args[0].toLowerCase()));
+    if (!node) return termPrint(`<span class="err">Error: Node '${args[0]}' not found.</span>`);
+    const count = parseInt(args[1]);
+    if (isNaN(count) || count < 1 || count > 10) return termPrint(`<span class="err">Error: Invalid scale count. Must be 1-10.</span>`);
+    termPrint(`<span class="info">Requesting horizontal scale of ${node.name} to ${count} instances...</span>`);
+    setTimeout(() => {
+      if (node.status === 'offline') {
+        termPrint(`<span class="err">Scale failed: Target node is offline. Reboot required first.</span>`);
+        sageComment("You tried to scale an offline node. I'm adding this to my collection of human errors.");
+      } else {
+        termPrint(`<span class="ok">Scale successful. ${node.name} now running ${count} instances.</span>`);
+        node.health = clamp(node.health + count * 5, 0, 100);
+        node.requests = Math.floor(node.requests / count);
+        sim.stability = clamp(sim.stability + 3, 0, 100);
+        sageComment(`Scaled ${node.name} to ${count} instances. Throwing hardware at software problems. Classic human move.`);
+      }
+    }, 1500);
+  },
+  list: (args) => {
+    if (args[0] === 'nodes') {
+      termPrintBlock(`<span class="info">=== INFRASTRUCTURE NODES ===</span>`);
+      nodes.forEach(n => {
+        const cls = n.status === 'online' ? 'ok' : (n.status === 'offline' ? 'err' : 'warn');
+        termPrintBlock(`  <span class="hl">${n.id.padEnd(10)}</span> <span class="${cls}">${n.status.toUpperCase().padEnd(10)}</span> <span class="dim">${n.name}</span>`);
+      });
+    } else { termPrint(`<span class="err">Usage: list [nodes]</span>`); }
+  },
+  clear: () => { terminalOutput.innerHTML = ''; }
+};
+
+function processCommand(cmdStr) {
+  if (!cmdStr.trim()) return;
+  termPrintCommand(cmdStr);
+  terminalHistory.push(cmdStr);
+  historyIdx = terminalHistory.length;
+  const parts = cmdStr.trim().split(/\s+/);
+  const cmd = parts[0].toLowerCase();
+  const args = parts.slice(1);
+  if (commands[cmd]) { commands[cmd](args); sim.interventions++; }
+  else {
+    termPrint(`<span class="err">icsh: command not found: ${cmd}</span>`);
+    termPrint(`<span class="dim">Type 'help' for available commands.</span>`);
+    if (Math.random() < 0.3) sageComment(`'${cmd}'? That's not a command. Did you mean to type 'help'? I'm logging this.`);
+  }
+}
+
+terminalInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const val = terminalInput.value;
+    terminalInput.value = '';
+    processCommand(val);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (historyIdx > 0) { historyIdx--; terminalInput.value = terminalHistory[historyIdx] || ''; }
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (historyIdx < terminalHistory.length - 1) { historyIdx++; terminalInput.value = terminalHistory[historyIdx] || ''; }
+    else { historyIdx = terminalHistory.length; terminalInput.value = ''; }
+  }
+});
+ $('.terminal').addEventListener('click', (e) => {
+  if (window.getSelection().toString() === '') terminalInput.focus();
+});
+
+function restartNode(nodeId, fromTerminal) {
+  const node = nodes.find(n => n.id === nodeId || n.name.toLowerCase().includes(nodeId.toLowerCase()));
+  if (!node) {
+    if (fromTerminal) termPrint(`<span class="err">Error: Node '${nodeId}' not found.</span>`);
+    return;
+  }
+  if (node.status === 'rebooting') {
+    if (fromTerminal) termPrint(`<span class="warn">Warning: ${node.name} is already rebooting. Progress: ${(node.rebootProgress * 100).toFixed(0)}%</span>`);
+    return;
+  }
+  if (fromTerminal) {
+    termPrint(`<span class="info">Initiating hard reboot for ${node.name} (${node.id})...</span>`);
+    termPrint(`<span class="dim">Sending SIGTERM to pid ${node.pid}...</span>`);
+  } else {
+    toast(`Rebooting ${node.name}`, `Hard reboot initiated via topology interface.`, 'warning');
+  }
+  node.status = 'rebooting';
+  node.rebootProgress = 0;
+  node.shake = 1.0;
+  const rebootInterval = setInterval(() => {
+    node.rebootProgress += 0.05;
+    if (node.rebootProgress >= 1) {
+      clearInterval(rebootInterval);
+      node.rebootProgress = 0;
+      const successChance = clamp(sim.stability / 100 + 0.2, 0.2, 0.95);
+      if (Math.random() < successChance) {
+        node.status = 'online';
+        node.health = 100; node.errors = 0; node.uptime = 0;
+        node.pid = randInt(1000, 9999);
+        node.requests = randInt(100, 500);
+        node.connections = randInt(50, 200);
+        sim.stability = clamp(sim.stability + 8, 0, 100);
+        sim.successInterventions++;
+        if (fromTerminal) {
+          termPrint(`<span class="ok">SUCCESS: ${node.name} is back online.</span>`);
+          termPrint(`<span class="dim">New PID: ${node.pid}. Health checks passing.</span>`);
+        }
+        toast(`${node.name} Recovered`, `Service successfully rebooted. Health 100%.`, 'success');
+        addAlert('INFO', node.id, `Service ${node.name} recovered via manual reboot`);
+        if (Math.random() < 0.4) sageComment(`${node.name} is back. Congratulations, you did one thing right. I'm genuinely impressed. That was sarcasm.`);
+      } else {
+        node.status = 'offline'; node.health = 0;
+        sim.stability = clamp(sim.stability - 10, 0, 100);
+        if (fromTerminal) {
+          termPrint(`<span class="err">FAILED: ${node.name} did not recover.</span>`);
+          termPrint(`<span class="dim">Kernel panic during boot sequence. Marked OFFLINE.</span>`);
+        }
+        toast(`${node.name} Failed`, `Reboot failed. Kernel panic. Node offline.`, 'critical');
+        addAlert('FATAL', node.id, `Reboot of ${node.name} failed — kernel panic`);
+        triggerScreenShake(1);
+        sageComment(`Reboot of ${node.name} failed. Kernel panic. I'd say 'I told you so,' but I didn't specifically tell you so about this one. Consider it told in general.`);
+      }
+    }
+  }, 200);
+}
+
+function rollbackDeployment() {
+  if (!sim.rollbackAvailable) return;
+  sim.rollbackAvailable = false;
+  termPrint(`<span class="info">Initiating deployment rollback from ${sim.deploymentVersion} to ${sim.previousVersion}...</span>`);
+  sageComment("Rollback initiated. Finally, a decision I agree with. Let me watch this unfold.");
+  setTimeout(() => termPrint(`<span class="dim">Draining traffic from primary cluster...</span>`), 800);
+  setTimeout(() => termPrint(`<span class="dim">Pulling image ${sim.previousVersion} from registry...</span>`), 1600);
+  setTimeout(() => termPrint(`<span class="dim">Rolling update: 1/9 nodes updated...</span>`), 2400);
+  setTimeout(() => termPrint(`<span class="dim">Rolling update: 5/9 nodes updated...</span>`), 3200);
+  setTimeout(() => termPrint(`<span class="dim">Rolling update: 9/9 nodes updated...</span>`), 4000);
+  setTimeout(() => {
+    termPrint(`<span class="ok">ROLLBACK COMPLETE. All nodes running ${sim.previousVersion}.</span>`);
+    sim.deploymentVersion = sim.previousVersion;
+    sim.stability = clamp(sim.stability + 40, 0, 100);
+    sim.memoryLeakActive = false;
+    sim.memory = clamp(sim.memory - 30, 0, 100);
+    sim.cpu = clamp(sim.cpu - 30, 0, 100);
+    nodes.forEach(n => {
+      n.version = sim.previousVersion;
+      if (n.status === 'failing') { n.status = 'degraded'; n.health = 60; }
+    });
+    toast('Rollback Successful', `Deployment reverted to ${sim.previousVersion}. Memory leak patched.`, 'success');
+    addAlert('INFO', 'deploy', `Deployment rolled back to ${sim.previousVersion}`);
+    sageComment("Rollback complete. Memory leak patched. I'm honestly impressed — you actually listened to me. The previous commander didn't. He's in a different department now.");
+  }, 4800);
+}
+
+// ---------- Toast ----------
+function toast(title, msg, type = 'info') {
+  const container = $('#toastContainer');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.innerHTML = `<div class="toast-title">${title}</div><div>${msg}</div>`;
+  container.appendChild(t);
+  setTimeout(() => t.remove(), 4200);
+}
+
+function triggerScreenShake(level = 1) {
+  const main = $('#dashboard');
+  main.classList.remove('shake-1', 'shake-2');
+  void main.offsetWidth;
+  main.classList.add(level === 2 ? 'shake-2' : 'shake-1');
+}
+
+let lastTime = performance.now();
+let alertTimer = 0, kpiTimer = 0, telemetryTimer = 0;
+let sageCommentCooldown = {};
+
+function sageEvent(eventId, text, cooldown = 15) {
+  if (sageCommentCooldown[eventId] && Date.now() - sageCommentCooldown[eventId] < cooldown * 1000) return;
+  sageCommentCooldown[eventId] = Date.now();
+  sageComment(text);
+}
+
+function updatePhase() {
+  if (sim.time > 10 && sim.phase === 1) {
+    sim.phase = 2;
+    document.body.classList.add('critical');
+    $('#defconLevel').textContent = 'THREE';
+    $('#defconLevel').className = 'level l3';
+    toast('Anomaly Detected', 'Unusual traffic patterns detected on API Gateway.', 'warning');
+    addAlert('WARN', 'monitor', 'Traffic anomaly detected — phase 2 initiated');
+    sageEvent('phase2', "There it is. The anomaly I predicted 47 seconds ago. You're welcome. Traffic is spiking on the API Gateway. Don't just sit there.");
+  }
+  if (sim.time > 25 && sim.phase === 2) {
+    sim.phase = 3;
+    $('#defconLevel').textContent = 'ONE';
+    $('#defconLevel').className = 'level l1';
+    sim.memoryLeakActive = true;
+    toast('SEV-1 DECLARED', 'Cascading failure in progress. All hands on deck.', 'critical');
+    addAlert('PANIC', 'incident-cmd', 'SEV-1 declared — cascading failure active');
+    triggerScreenShake(2);
+    sageEvent('phase3', "SEV-1 declared. Cascading failure active. Memory leak is now unstoppable without a rollback. I'd suggest 'deploy --rollback' but what do I know — I'm just the AI that predicted all of this.");
+  }
+}
+
+function updateSim(dt) {
+  if (sim.phase === 0) return;
+  sim.time += dt;
+  updatePhase();
+  const instability = 100 - sim.stability;
+  if (sim.phase === 1) {
+    sim.stability = clamp(sim.stability - dt * 0.1, 0, 100);
+    sim.cpu = clamp(sim.cpu + rand(-2, 2), 10, 30);
+    sim.memory = clamp(sim.memory + rand(-1, 1), 30, 45);
+    sim.network = clamp(sim.network + rand(-20, 20), 180, 280);
+    sim.errorRate = clamp(sim.errorRate + rand(-0.01, 0.01), 0, 0.5);
+    sim.connections = clamp(sim.connections + rand(-10, 10), 1100, 1400);
+    sim.p99Latency = clamp(sim.p99Latency + rand(-2, 2), 30, 60);
+  } else if (sim.phase === 2) {
+    sim.stability = clamp(sim.stability - dt * 0.5, 0, 100);
+    sim.cpu = clamp(sim.cpu + rand(0, 3), 0, 100);
+    sim.memory = clamp(sim.memory + rand(0, 2), 0, 100);
+    sim.network = clamp(sim.network + rand(20, 80), 0, 5000);
+    sim.errorRate = clamp(sim.errorRate + rand(0, 0.5), 0, 100);
+    sim.connections = clamp(sim.connections + rand(10, 50), 0, 5000);
+    sim.p99Latency = clamp(sim.p99Latency + rand(5, 20), 0, 5000);
+  } else if (sim.phase === 3) {
+    sim.stability = clamp(sim.stability - dt * 1.5, 0, 100);
+    sim.cpu = clamp(sim.cpu + rand(1, 4), 0, 100);
+    if (sim.memoryLeakActive) sim.memory = clamp(sim.memory + rand(0.5, 2.5), 0, 100);
+    else sim.memory = clamp(sim.memory + rand(-1, 1), 0, 100);
+    sim.network = clamp(sim.network + rand(50, 200), 0, 5000);
+    sim.errorRate = clamp(sim.errorRate + rand(0, 2), 0, 100);
+    sim.connections = clamp(sim.connections + rand(20, 100), 0, 5000);
+    sim.p99Latency = clamp(sim.p99Latency + rand(20, 100), 0, 5000);
+  }
+  if (sim.phase >= 2) {
+    nodes.forEach(node => {
+      if (node.status === 'online' && Math.random() < 0.001 * instability) {
+        node.status = 'degraded'; node.health = 60;
+        addAlert('WARN', node.id, `${node.name} entering degraded state`);
+      } else if (node.status === 'degraded' && Math.random() < 0.002 * instability) {
+        node.status = 'failing'; node.health = 20; node.shake = 1.0;
+        node.errors = randInt(100, 1000);
+        addAlert('FATAL', node.id, `${node.name} is failing — health critical`);
+        triggerScreenShake(1);
+        sageEvent('node_failing_' + node.id, `${node.name} just went critical. Click it to reboot, or use 'restart ${node.id}' in the terminal. Your call, Commander.`, 20);
+      } else if (node.status === 'failing' && Math.random() < 0.001 * instability) {
+        node.status = 'offline'; node.health = 0;
+        addAlert('PANIC', node.id, `${node.name} offline — connection severed`);
+        triggerScreenShake(2);
+        sageEvent('node_offline_' + node.id, `${node.name} is offline. Permanently. Until you reboot it. The clock is ticking, flesh creature.`, 25);
+      }
+      node.uptime += dt;
+      if (node.status === 'online') {
+        node.requests = clamp(node.requests + rand(-20, 20), 50, 1000);
+        node.connections = clamp(node.connections + rand(-5, 5), 10, 300);
+      } else if (node.status === 'degraded' || node.status === 'failing') {
+        node.errors += randInt(1, 10);
+        node.requests = clamp(node.requests + rand(-50, 50), 0, 2000);
+      }
+    });
+  }
+  const onlineNodes = nodes.filter(n => n.status === 'online').length;
+  const degradedNodes = nodes.filter(n => n.status === 'degraded').length;
+  const failingNodes = nodes.filter(n => n.status === 'failing').length;
+  const offlineNodes = nodes.filter(n => n.status === 'offline').length;
+  sim.health = clamp((onlineNodes * 100 + degradedNodes * 50 + failingNodes * 10) / nodes.length, 0, 100);
+  $('#liveTimer').textContent = formatTime(sim.time);
+  $('#incidentDuration').textContent = formatTime(sim.time);
+  const healthEl = $('#systemHealth');
+  healthEl.textContent = sim.health.toFixed(0) + '%';
+  healthEl.className = 'value ' + (sim.health < 30 ? 'critical' : sim.health < 70 ? 'warning' : 'success');
+  $('#affectedCount').textContent = `${failingNodes + offlineNodes + degradedNodes} / ${nodes.length}`;
+  $('#nodesOnline').textContent = `${onlineNodes} ONLINE`;
+  const nodesPanel = $('.nodes');
+  nodesPanel.className = 'panel nodes ' + (sim.health < 30 ? 'status-critical' : sim.health < 70 ? 'status-warning' : 'status-success');
+  $('#nodesTitle').className = 'panel-title ' + (sim.health < 30 ? 'critical' : sim.health < 70 ? 'warning' : 'success');
+  const alertsPanel = $('.alerts');
+  alertsPanel.className = 'panel alerts ' + (sim.phase >= 3 ? 'status-critical' : sim.phase >= 2 ? 'status-warning' : 'status-success');
+  $('#alertsTitle').className = 'panel-title ' + (sim.phase >= 3 ? 'critical' : sim.phase >= 2 ? 'warning' : 'success');
+  const kpiPanel = $('.kpi');
+  kpiPanel.className = 'panel kpi ' + (sim.health < 30 ? 'status-critical' : sim.health < 70 ? 'status-warning' : 'status-success');
+  
+  if (sim.health < 20 && sim.phase >= 3) {
+    sageEvent('critical_health', "System health below 20%. I'd offer encouragement, but my honesty subroutines prevent it. Try 'deploy --rollback' immediately.", 30);
+  }
+}
+
+function updateAlerts(dt) {
+  if (sim.phase === 0) return;
+  alertTimer += dt;
+  let alertInterval = 2.0;
+  if (sim.phase === 2) alertInterval = 0.6;
+  if (sim.phase >= 3) alertInterval = 0.2;
+  if (alertTimer >= alertInterval) {
+    alertTimer = 0;
+    addAlert();
+    if (sim.phase >= 3 && Math.random() < 0.5) addAlert();
+    if (sim.phase >= 3 && Math.random() < 0.3) addAlert();
+  }
+  sim.alertRate = sim.recentAlerts;
+  sim.recentAlerts = 0;
+  $('#alertRate').textContent = sim.alertRate + '/s';
+}
+
+function updateKPIs(dt) {
+  if (sim.phase === 0) return;
+  kpiTimer += dt;
+  if (kpiTimer >= 0.5) {
+    kpiTimer = 0;
+    updateKPI('reqRate', sim.network);
+    updateKPI('errRate', sim.errorRate);
+    updateKPI('p99', sim.p99Latency);
+    updateKPI('conn', sim.connections);
+    updateKPI('queue', sim.network > 1000 ? sim.network * 1.5 : 12);
+    updateKPI('threads', sim.cpu > 80 ? 480 : 80 + sim.cpu * 4);
+  }
+}
+
+function updateTelemetry(dt) {
+  if (sim.phase === 0) return;
+  telemetryTimer += dt;
+  if (telemetryTimer >= 0.5) {
+    telemetryTimer = 0;
+    cpuChart.push(sim.cpu);
+    memChart.push(sim.memory);
+    netChart.push(sim.network);
+    const cpuVal = $('#cpuVal');
+    cpuVal.textContent = sim.cpu.toFixed(1) + '%';
+    cpuVal.className = 'chart-val ' + (sim.cpu > 85 ? 'critical' : sim.cpu > 60 ? 'warning' : 'success');
+    const memVal = $('#memVal');
+    memVal.textContent = sim.memory.toFixed(1) + '%';
+    memVal.className = 'chart-val ' + (sim.memory > 90 ? 'critical' : sim.memory > 70 ? 'warning' : 'success');
+    const netVal = $('#netVal');
+    netVal.textContent = formatNum(sim.network) + ' RPS';
+    netVal.className = 'chart-val ' + (sim.network > 3000 ? 'critical' : sim.network > 1500 ? 'warning' : 'success');
+  }
+}
+
+async function bootSequence() {
+  await typePrint('Incident Command Shell v3.2.1', 'info', 5);
+  await new Promise(r => setTimeout(r, 200));
+  await typePrint('Connecting to ops-cluster-eu1.internal...', 'dim', 3);
+  await new Promise(r => setTimeout(r, 300));
+  await typePrint('Establishing secure tunnel (mTLS)...', 'dim', 3);
+  await new Promise(r => setTimeout(r, 200));
+  await typePrint('Authentication successful. Welcome, SRE-Commander.', 'ok', 5);
+  await new Promise(r => setTimeout(r, 300));
+  termPrintBlock(`<span class="dim">Type 'help' for available incident commands.</span>`);
+  termPrintBlock('');
+}
+
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  updateSim(dt);
+  updateAlerts(dt);
+  updateKPIs(dt);
+  updateTelemetry(dt);
+  nodeGraph.update(dt);
+  nodeGraph.draw();
+  cpuChart.draw();
+  memChart.draw();
+  netChart.draw();
+  requestAnimationFrame(loop);
+}
+
+function handleResize() {
+  nodeGraph.resize();
+  cpuChart.resize(); memChart.resize(); netChart.resize();
+  Object.values(kpiCards).forEach(k => drawSparkline(k));
+}
+
+window.addEventListener('resize', handleResize);
+window.addEventListener('load', () => {
+  handleResize();
+  SAGE.init();
+  bootSequence();
+  for (let i = 0; i < 3; i++) {
+    setTimeout(() => addAlert(), i * 300);
+  }
+  requestAnimationFrame((t) => { lastTime = t; loop(t); });
+});
+</script>
+</body>
+</html>
